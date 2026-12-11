@@ -1,0 +1,9 @@
+{
+  "name": "paint-mixer",
+  "version": "1.0.0",
+  "description": "Paint mixing tool for miniature painters",
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "type": "module"
+}

@@ -263,11 +263,12 @@
   .rainbow-ok { background: rgba(80,200,80,0.15); color: #5fd35f; border: 1px solid rgba(80,200,80,0.3); }
   .rainbow-miss { background: rgba(220,80,80,0.15); color: #e05050; border: 1px solid rgba(220,80,80,0.3); font-weight: 600; }
 </style>
+<script src="https://cdn.jsdelivr.net/npm/spectral.js/spectral.min.js"></script>
 </head>
 <body>
 
 <h1>🎨 Paint Mixer <span class="version" style="font-size:0.6em;color:var(--text-dim)">v1.0</span></h1>
-<div class="subtitle">Subtractive mixing model in CIE Lab · CIEDE2000 evaluation · Army Painter Fanatic line</div>
+<div class="subtitle">Spectral Kubelka-Munk mixing · CIEDE2000 evaluation · Army Painter Fanatic line</div>
 
 <div class="tabs">
   <button class="tab active" data-tab="collection">My paints</button>
@@ -632,19 +633,23 @@ function deltaE2000(l1, l2) {
   return Math.sqrt(dLpSL*dLpSL+dCpSC*dCpSC+dHpSH*dHpSH+RT*dCpSC*dHpSH);
 }
 
+// Spectral.js color cache — memoize Color objects per hex
+const _spectralCache = {};
+function _spectralColor(hex) {
+  if (!_spectralCache[hex]) _spectralCache[hex] = new spectral.Color(hex);
+  return _spectralCache[hex];
+}
+
 function simulateMix(paints, ratios) {
-  const eps = 1e-6;
-  const logSum = [0,0,0];
+  const args = [];
   for (let i=0; i<paints.length; i++) {
     const r = ratios[i];
     if (r <= 0) continue;
-    const lin = rgbLinear(paints[i].rgb);
-    logSum[0] += r * Math.log(lin[0]+eps);
-    logSum[1] += r * Math.log(lin[1]+eps);
-    logSum[2] += r * Math.log(lin[2]+eps);
+    args.push([_spectralColor(paints[i].hex), r]);
   }
-  const out = [Math.exp(logSum[0]), Math.exp(logSum[1]), Math.exp(logSum[2])];
-  return rgbToLab([linearToSrgb(out[0]), linearToSrgb(out[1]), linearToSrgb(out[2])]);
+  const mixed = spectral.mix(...args);
+  const rgb = mixed.sRGB;
+  return rgbToLab([rgb[0]/255, rgb[1]/255, rgb[2]/255]);
 }
 
 // ================= SEARCH =================
@@ -904,7 +909,7 @@ function renderMixResults(targetHex) {
   if (best3 && best3 !== best2) best3 = valueAdjust(best3, paints, targetLab);
   const ms = Math.round(performance.now() - t0);
 
-  document.getElementById('mix-hint').textContent = paints.length + ' paints searched in ' + ms + 'ms — weighted geometric mean in linear RGB, evaluated with CIEDE2000.';
+  document.getElementById('mix-hint').textContent = paints.length + ' paints searched in ' + ms + 'ms — Spectral.js Kubelka-Munk mixing, evaluated with CIEDE2000.';
 
   const results = document.getElementById('mix-results');
   const hsv = hsvOf(targetRgb);
@@ -1288,6 +1293,8 @@ function runAnalysis() {
     'const MIX_DEPTH = ' + mixDepth + ';',
     'const OWNED_ONLY = ' + JSON.stringify(ownedOnlyForAnalysis || []) + ';',
     'const SHOW_WISH_IMPACT = ' + (ownedOnlyForAnalysis ? 'true' : 'false') + ';',
+    // Load Spectral.js in worker via importScripts
+    'importScripts("https://cdn.jsdelivr.net/npm/spectral.js/spectral.min.js");',
 
     // === SHARED HELPERS (injected once) ===
     `function hexToRgb(hex){const h=hex.replace('#','');return [parseInt(h.slice(0,2),16)/255,parseInt(h.slice(2,4),16)/255,parseInt(h.slice(4,6),16)/255];}
@@ -1300,8 +1307,10 @@ function runAnalysis() {
     function rgbToHsv([r,g,b]){const max=Math.max(r,g,b),min=Math.min(r,g,b),d=max-min;let h=0;if(d!==0){if(max===r)h=60*((g-b)/d%6);else if(max===g)h=60*((b-r)/d+2);else h=60*((r-g)/d+4);}if(h<0)h+=360;return[h,max===0?0:d/max,max];}
     function ciede2000(l1,l2){const[L1,a1,b1]=l1,[L2,a2,b2]=l2;const C1=Math.hypot(a1,b1),C2=Math.hypot(a2,b2);const Cbar=(C1+C2)/2,Cbar7=Math.pow(Cbar,7);const G=0.5*(1-Math.sqrt(Cbar7/(Cbar7+Math.pow(25,7))));const a1p=a1*(1+G),a2p=a2*(1+G);const C1p=Math.hypot(a1p,b1),C2p=Math.hypot(a2p,b2);let h1p=Math.atan2(b1,a1p)*180/Math.PI;if(h1p<0)h1p+=360;let h2p=Math.atan2(b2,a2p)*180/Math.PI;if(h2p<0)h2p+=360;const dLp=L2-L1,dCp=C2p-C1p;let dhp=0;if(C1p*C2p!==0){let d=h2p-h1p;if(d>180)d-=360;else if(d<-180)d+=360;dhp=d;}const dHp=2*Math.sqrt(C1p*C2p)*Math.sin(dhp*Math.PI/360);const Lbarp=(L1+L2)/2,Cbarp=(C1p+C2p)/2;let hbarp=0;if(C1p*C2p!==0){hbarp=(h1p+h2p)/2;if(Math.abs(h1p-h2p)>180){if(h1p+h2p<360)hbarp+=180;else hbarp-=180;}}const T=1-0.17*Math.cos((hbarp-30)*Math.PI/180)+0.24*Math.cos(2*hbarp*Math.PI/180)-0.32*Math.cos((3*hbarp+6)*Math.PI/180)-0.20*Math.cos((4*hbarp-63)*Math.PI/180);const dTheta=30*Math.exp(-Math.pow((hbarp-275)/25,2));const RC=2*Math.sqrt(Math.pow(Cbarp,7)/(Math.pow(Cbarp,7)+Math.pow(25,7)));const SL=1+(0.015*Math.pow(Lbarp-50,2))/Math.sqrt(20+Math.pow(Lbarp-50,2));const SC=1+0.045*Cbarp;const SH=1+0.015*Cbarp*T;const RT=-Math.sin(2*dTheta*Math.PI/180)*RC;const dLpSL=dLp/SL,dCpSC=dCp/SC,dHpSH=dHp/SH;return Math.sqrt(dLpSL*dLpSL+dCpSC*dCpSC+dHpSH*dHpSH+RT*dCpSC*dHpSH);}
     const eps=1e-6;
-    function simulateMix(paints,ratios){const logSum=[0,0,0];for(let i=0;i<paints.length;i++){const r=ratios[i];if(r<=0)continue;const lin=rgbLinear(paints[i].rgb);logSum[0]+=r*Math.log(lin[0]+eps);logSum[1]+=r*Math.log(lin[1]+eps);logSum[2]+=r*Math.log(lin[2]+eps);}const out=[Math.exp(logSum[0]),Math.exp(logSum[1]),Math.exp(logSum[2])];return rgbToLab([linearToSrgb(out[0]),linearToSrgb(out[1]),linearToSrgb(out[2])]);}
-    function mix2rgbLin(a,b,r){return[Math.pow(a.rgb[0],r)*Math.pow(b.rgb[0],1-r),Math.pow(a.rgb[1],r)*Math.pow(b.rgb[1],1-r),Math.pow(a.rgb[2],r)*Math.pow(b.rgb[2],1-r)];}`,
+    const _spCache={};
+    function _spColor(hex){if(!_spCache[hex])_spCache[hex]=new spectral.Color(hex);return _spCache[hex];}
+    function simulateMix(paints,ratios){const args=[];for(let i=0;i<paints.length;i++){const r=ratios[i];if(r<=0)continue;args.push([_spColor(paints[i].hex),r]);}const m=spectral.mix(...args);const rgb=m.sRGB;return rgbToLab([rgb[0]/255,rgb[1]/255,rgb[2]/255]);}
+    function mix2rgbLin(a,b,r){const ca=_spColor(a.hex),cb=_spColor(b.hex);const m=spectral.mix([ca,r],[cb,1-r]);const rgb=m.sRGB;return [rgb[0]/255,rgb[1]/255,rgb[2]/255];}`,
 
     // === PAINT DATA SETUP ===
     `const allPaints = PAINTS.map(p=>{const rgb=hexToRgb(p.hex);return{...p,rgb,lab:rgbToLab(rgb),hsv:rgbToHsv(rgb)};});
