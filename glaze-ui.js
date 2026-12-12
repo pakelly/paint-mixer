@@ -17,7 +17,9 @@
   // --- State ---
   var glazeState = {
     baseHex: '#FFFFFF',
+    baseName: 'White Primer',
     glazeHex: '#FF0000',
+    glazeName: 'Pure Red',
     thickness: 0.043,
     sliderValue: 0.45,
     targetHex: '#804020',
@@ -26,7 +28,6 @@
 
   // --- Helpers ---
   function getPaints() {
-    // Use user's collection if available, otherwise fall back to ALL_PAINTS
     if (typeof getUserCollection === 'function') {
       return getUserCollection();
     }
@@ -34,7 +35,7 @@
   }
 
   function dELabel(dE) {
-    if (dE < 1.0) return 'Excellent match';
+    if (dE < 1.0) return 'Excellent';
     if (dE < 2.0) return 'Very close';
     if (dE < 5.0) return 'Close';
     if (dE < 10.0) return 'Fair';
@@ -46,6 +47,201 @@
     if (dE < 5.0) return '#eab308';
     if (dE < 10.0) return '#f97316';
     return '#ef4444';
+  }
+
+  function setSwatchColor(elId, hex) {
+    var el = document.getElementById(elId);
+    if (el) el.style.backgroundColor = hex;
+  }
+
+  // --- Searchable Paint Picker ---
+  // Creates a text input with dropdown autocomplete for paint selection.
+  // Supports filtering by name or hex. Includes color swatch preview.
+
+  function createPaintPicker(containerId, label, includePrimers, onSelect) {
+    var container = document.getElementById(containerId);
+    if (!container) return;
+
+    container.innerHTML = [
+      '<label style="font-size:12px;display:block;margin-bottom:4px">' + label + '</label>',
+      '<div style="position:relative" id="' + containerId + '-wrapper">',
+      '  <div style="display:flex;align-items:center;gap:6px">',
+      '    <div id="' + containerId + '-swatch" style="width:28px;height:28px;border-radius:4px;border:1px solid #444;flex-shrink:0;background:#FFFFFF"></div>',
+      '    <input type="text" id="' + containerId + '-input" placeholder="Type paint name or hex..." ',
+      '      style="flex:1;padding:6px 8px;font-size:13px;background:var(--bg-input,#222);color:var(--text,#eee);border:1px solid #444;border-radius:4px" ',
+      '      autocomplete="off">',
+      '  </div>',
+      '  <div id="' + containerId + '-dropdown" style="display:none;position:absolute;top:100%;left:0;right:0;max-height:240px;overflow-y:auto;background:var(--bg-panel,#1a1a2e);border:1px solid #444;border-radius:0 0 4px 4px;z-index:1000;box-shadow:0 4px 8px rgba(0,0,0,0.4)"></div>',
+      '</div>'
+    ].join('');
+
+    var input = document.getElementById(containerId + '-input');
+    var dropdown = document.getElementById(containerId + '-dropdown');
+    var swatch = document.getElementById(containerId + '-swatch');
+    var allOptions = [];
+    var selectedHex = null;
+    var selectedName = null;
+    var isFocused = false;
+    var highlightIdx = -1;
+
+    function buildOptions() {
+      var paints = getPaints();
+      allOptions = [];
+
+      if (includePrimers) {
+        allOptions.push({ name: 'White Primer', hex: '#FFFFFF', brand: 'Primer' });
+        allOptions.push({ name: 'Grey Primer', hex: '#808080', brand: 'Primer' });
+        allOptions.push({ name: 'Black Primer', hex: '#000000', brand: 'Primer' });
+      }
+
+      paints.forEach(function (p) {
+        if (p.type === 'Metallic') return;
+        allOptions.push({ name: p.name, hex: p.hex, brand: p.brand || '' });
+      });
+    }
+
+    function filterOptions(query) {
+      query = query.toLowerCase().trim();
+      if (!query) return allOptions.slice(0, 50);
+      return allOptions.filter(function (p) {
+        return p.name.toLowerCase().indexOf(query) !== -1 ||
+               p.hex.toLowerCase().indexOf(query) !== -1;
+      }).slice(0, 50);
+    }
+
+    function renderDropdown(items) {
+      if (items.length === 0) {
+        dropdown.innerHTML = '<div style="padding:8px;color:#888;font-size:13px">No matches found</div>';
+        dropdown.style.display = 'block';
+        return;
+      }
+
+      var html = items.map(function (p, i) {
+        var cls = i === highlightIdx ? ' style="background:rgba(59,130,246,0.3);padding:6px 10px;cursor:pointer;display:flex;align-items:center;gap:8px;font-size:13px"' :
+                                        ' style="padding:6px 10px;cursor:pointer;display:flex;align-items:center;gap:8px;font-size:13px"';
+        return '<div' + cls + ' data-hex="' + p.hex + '" data-name="' + p.name + '" data-idx="' + i + '">' +
+               '<div style="width:16px;height:16px;border-radius:3px;border:1px solid #555;background:' + p.hex + ';flex-shrink:0"></div>' +
+               '<span>' + p.name + '</span>' +
+               '<span style="color:#666;font-family:monospace;font-size:11px;margin-left:auto">' + p.hex + '</span>' +
+               '</div>';
+      }).join('');
+
+      dropdown.innerHTML = html;
+      dropdown.style.display = 'block';
+
+      // Wire click events
+      dropdown.querySelectorAll('[data-hex]').forEach(function (el) {
+        el.addEventListener('mousedown', function (e) {
+          e.preventDefault(); // Prevent input blur before click registers
+          selectOption(el.getAttribute('data-hex'), el.getAttribute('data-name'));
+        });
+      });
+    }
+
+    function selectOption(hex, name) {
+      selectedHex = hex;
+      selectedName = name;
+      input.value = name + ' (' + hex + ')';
+      swatch.style.backgroundColor = hex;
+      dropdown.style.display = 'none';
+      highlightIdx = -1;
+      if (onSelect) onSelect(hex, name);
+    }
+
+    input.addEventListener('focus', function () {
+      isFocused = true;
+      buildOptions();
+      // If input is empty or shows a selection, show top options
+      if (!input.value || input.value === selectedName + ' (' + selectedHex + ')') {
+        renderDropdown(filterOptions(''));
+      } else {
+        renderDropdown(filterOptions(input.value));
+      }
+    });
+
+    input.addEventListener('blur', function () {
+      // Delay to allow mousedown on dropdown items
+      setTimeout(function () {
+        isFocused = false;
+        dropdown.style.display = 'none';
+        // If nothing selected, restore previous selection
+        if (selectedHex && input.value !== selectedName + ' (' + selectedHex + ')') {
+          // Check if the typed text matches a hex
+          var typed = input.value.trim();
+          if (/^#[0-9a-fA-F]{6}$/.test(typed)) {
+            // Allow custom hex entry
+            selectedHex = typed;
+            selectedName = 'Custom ' + typed;
+            swatch.style.backgroundColor = typed;
+            if (onSelect) onSelect(typed, selectedName);
+          } else {
+            // Restore previous
+            input.value = selectedName + ' (' + selectedHex + ')';
+            swatch.style.backgroundColor = selectedHex;
+          }
+        }
+      }, 150);
+    });
+
+    input.addEventListener('input', function () {
+      if (!isFocused) return;
+      var val = input.value.trim();
+      // Check if user typed a raw hex
+      if (/^#[0-9a-fA-F]{6}$/.test(val)) {
+        selectOption(val, 'Custom ' + val);
+        return;
+      }
+      highlightIdx = -1;
+      renderDropdown(filterOptions(val));
+    });
+
+    input.addEventListener('keydown', function (e) {
+      if (dropdown.style.display === 'none') return;
+      var items = filterOptions(input.value);
+
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        highlightIdx = Math.min(highlightIdx + 1, items.length - 1);
+        renderDropdown(items);
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        highlightIdx = Math.max(highlightIdx - 1, 0);
+        renderDropdown(items);
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        if (highlightIdx >= 0 && highlightIdx < items.length) {
+          var p = items[highlightIdx];
+          selectOption(p.hex, p.name);
+        } else if (items.length > 0) {
+          selectOption(items[0].hex, items[0].name);
+        }
+      } else if (e.key === 'Escape') {
+        dropdown.style.display = 'none';
+        if (selectedHex) input.value = selectedName + ' (' + selectedHex + ')';
+      }
+    });
+
+    // Initialize with default selection
+    buildOptions();
+    var defaultPaint = includePrimers ? allOptions[0] : (allOptions.length > 0 ? allOptions[0] : null);
+    if (defaultPaint) {
+      selectOption(defaultPaint.hex, defaultPaint.name);
+    }
+
+    return {
+      getHex: function () { return selectedHex; },
+      getName: function () { return selectedName; },
+      setSelection: function (hex, name) {
+        buildOptions();
+        selectOption(hex, name || hex);
+      },
+      refresh: function () {
+        buildOptions();
+        if (selectedHex) {
+          swatch.style.backgroundColor = selectedHex;
+        }
+      }
+    };
   }
 
   // --- Build UI ---
@@ -67,14 +263,12 @@
     content.className = 'tab-content';
     content.style.display = 'none';
     content.innerHTML = buildHTML();
-    document.querySelector('.tabs').parentNode.insertBefore(content, document.querySelector('.tabs').nextSibling);
+    tabContainer.parentNode.insertBefore(content, tabContainer.nextSibling);
 
     // Hook into tab switching
     tabBtn.addEventListener('click', function () {
-      // Deactivate all tabs
       document.querySelectorAll('.tab').forEach(function (t) { t.classList.remove('active'); });
       document.querySelectorAll('.tab-content').forEach(function (c) { c.style.display = 'none'; });
-      // Activate this tab
       tabBtn.classList.add('active');
       content.style.display = '';
     });
@@ -96,25 +290,21 @@
 
       '<div style="display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start;margin-bottom:16px">',
 
-      // Base selector
-      '<div style="flex:1;min-width:200px">',
-      '<label style="font-size:12px;display:block;margin-bottom:4px">Base (substrate)</label>',
-      '<select id="glaze-base-select" style="width:100%;padding:6px;margin-bottom:8px"></select>',
-      '<div id="glaze-base-swatch" style="width:100%;height:40px;border-radius:6px;border:1px solid #444"></div>',
+      // Base picker
+      '<div style="flex:1;min-width:240px">',
+      '<div id="glaze-base-picker"></div>',
       '</div>',
 
-      // Glaze selector
-      '<div style="flex:1;min-width:200px">',
-      '<label style="font-size:12px;display:block;margin-bottom:4px">Glaze paint</label>',
-      '<select id="glaze-paint-select" style="width:100%;padding:6px;margin-bottom:8px"></select>',
-      '<div id="glaze-paint-swatch" style="width:100%;height:40px;border-radius:6px;border:1px solid #444"></div>',
+      // Glaze picker
+      '<div style="flex:1;min-width:240px">',
+      '<div id="glaze-glaze-picker"></div>',
       '</div>',
 
       // Result
       '<div style="flex:1;min-width:200px">',
       '<label style="font-size:12px;display:block;margin-bottom:4px">Result</label>',
-      '<div id="glaze-result-hex" style="font-size:13px;margin-bottom:8px">—</div>',
-      '<div id="glaze-result-swatch" style="width:100%;height:40px;border-radius:6px;border:1px solid #444"></div>',
+      '<div id="glaze-result-hex" style="font-size:13px;margin-bottom:8px;font-family:monospace">—</div>',
+      '<div id="glaze-result-swatch" style="width:100%;height:40px;border-radius:6px;border:1px solid #444;background-color:#000"></div>',
       '</div>',
 
       '</div>', // end flex row
@@ -155,131 +345,87 @@
     ].join('');
   }
 
-  function populateSelects() {
-    var paints = getPaints();
-    var primers = [
-      { name: 'White Primer', hex: '#FFFFFF' },
-      { name: 'Grey Primer', hex: '#808080' },
-      { name: 'Black Primer', hex: '#000000' }
-    ];
-
-    var baseSelect = document.getElementById('glaze-base-select');
-    var glazeSelect = document.getElementById('glaze-paint-select');
-
-    if (!baseSelect || !glazeSelect) return;
-
-    // Base: primers + user paints
-    baseSelect.innerHTML = '';
-    var baseGroup = document.createElement('optgroup');
-    baseGroup.label = 'Primers';
-    primers.forEach(function (p, i) {
-      var opt = document.createElement('option');
-      opt.value = p.hex;
-      opt.textContent = p.name + ' (' + p.hex + ')';
-      baseGroup.appendChild(opt);
-    });
-    baseSelect.appendChild(baseGroup);
-
-    var paintGroup = document.createElement('optgroup');
-    paintGroup.label = 'Paints';
-    paints.forEach(function (p) {
-      if (p.type === 'Metallic') return;
-      var opt = document.createElement('option');
-      opt.value = p.hex;
-      opt.textContent = p.name + ' (' + p.hex + ')';
-      paintGroup.appendChild(opt);
-    });
-    baseSelect.appendChild(paintGroup);
-    baseSelect.value = '#FFFFFF';
-
-    // Glaze: user paints only (no primers — you don't glaze with white)
-    glazeSelect.innerHTML = '';
-    paints.forEach(function (p) {
-      if (p.type === 'Metallic') return;
-      var opt = document.createElement('option');
-      opt.value = p.hex;
-      opt.textContent = p.name + ' (' + p.hex + ')';
-      glazeSelect.appendChild(opt);
-    });
-    glazeSelect.value = paints[0] ? paints[0].hex : '#FF0000';
-  }
+  var basePicker = null;
+  var glazePicker = null;
 
   function wireCalculator() {
-    var baseSelect = document.getElementById('glaze-base-select');
-    var glazeSelect = document.getElementById('glaze-paint-select');
+    // Create searchable pickers
+    basePicker = createPaintPicker('glaze-base-picker', 'Base (substrate)', true, function (hex, name) {
+      glazeState.baseHex = hex;
+      glazeState.baseName = name;
+      updateCalculation();
+    });
+
+    glazePicker = createPaintPicker('glaze-glaze-picker', 'Glaze paint', false, function (hex, name) {
+      glazeState.glazeHex = hex;
+      glazeState.glazeName = name;
+      updateCalculation();
+    });
+
     var slider = document.getElementById('glaze-thickness-slider');
+    if (slider) {
+      slider.addEventListener('input', function () {
+        glazeState.sliderValue = parseFloat(slider.value);
+        glazeState.thickness = GlazeEngine.sliderToThickness(glazeState.sliderValue);
+        var label = document.getElementById('glaze-thickness-label');
+        var desc = glazeState.sliderValue < 0.2 ? 'Very thin' :
+                   glazeState.sliderValue < 0.4 ? 'Thin' :
+                   glazeState.sliderValue < 0.55 ? 'Standard glaze' :
+                   glazeState.sliderValue < 0.75 ? 'Thick glaze' : 'Heavy';
+        label.textContent = desc + ' (' + glazeState.thickness.toFixed(4) + ')';
+        updateCalculation();
+      });
+    }
 
-    if (!baseSelect || !glazeSelect || !slider) return;
-
-    baseSelect.addEventListener('change', function () {
-      glazeState.baseHex = baseSelect.value;
-      document.getElementById('glaze-base-swatch').style.background = baseSelect.value;
-      updateCalculation();
-    });
-
-    glazeSelect.addEventListener('change', function () {
-      glazeState.glazeHex = glazeSelect.value;
-      document.getElementById('glaze-paint-swatch').style.background = glazeSelect.value;
-      updateCalculation();
-    });
-
-    slider.addEventListener('input', function () {
-      glazeState.sliderValue = parseFloat(slider.value);
-      glazeState.thickness = GlazeEngine.sliderToThickness(glazeState.sliderValue);
-      var label = document.getElementById('glaze-thickness-label');
-      var desc = glazeState.sliderValue < 0.2 ? 'Very thin' :
-                 glazeState.sliderValue < 0.4 ? 'Thin' :
-                 glazeState.sliderValue < 0.55 ? 'Standard glaze' :
-                 glazeState.sliderValue < 0.75 ? 'Thick glaze' : 'Heavy';
-      label.textContent = desc + ' (' + glazeState.thickness.toFixed(4) + ')';
-      updateCalculation();
-    });
-
-    // Initial swatches
-    document.getElementById('glaze-base-swatch').style.background = glazeState.baseHex;
-    document.getElementById('glaze-paint-swatch').style.background = glazeState.glazeHex;
-
-    // Initial calculation
-    setTimeout(updateCalculation, 100);
+    // Initial calculation after pickers initialize
+    setTimeout(updateCalculation, 200);
   }
 
   function updateCalculation() {
     if (typeof GlazeEngine === 'undefined' || typeof spectral === 'undefined') return;
+    if (!glazeState.baseHex || !glazeState.glazeHex) return;
 
-    var result = GlazeEngine.glaze(glazeState.baseHex, glazeState.glazeHex, glazeState.thickness);
-    var rgb = result.sRGB.map(function (v) { return Math.round(v); });
-    var hex = '#' + rgb.map(function (v) { return v.toString(16).padStart(2, '0'); }).join('');
+    try {
+      var result = GlazeEngine.glaze(glazeState.baseHex, glazeState.glazeHex, glazeState.thickness);
+      var rgb = result.sRGB.map(function (v) { return Math.round(v); });
+      var hex = '#' + rgb.map(function (v) { return v.toString(16).padStart(2, '0'); }).join('');
 
-    document.getElementById('glaze-result-hex').textContent = hex;
-    document.getElementById('glaze-result-swatch').style.background = hex;
+      // Use textContent for text, backgroundColor for swatches
+      var hexEl = document.getElementById('glaze-result-hex');
+      if (hexEl) hexEl.textContent = hex;
+      setSwatchColor('glaze-result-swatch', hex);
 
-    // Comparison with wet mix
-    var wetMix = spectral.mix(
-      [new spectral.Color(glazeState.baseHex), 0.5],
-      [new spectral.Color(glazeState.glazeHex), 0.5]
-    );
-    var wetRgb = wetMix.sRGB.map(function (v) { return Math.round(v); });
-    var wetHex = '#' + wetRgb.map(function (v) { return v.toString(16).padStart(2, '0'); }).join('');
+      // Comparison with wet mix
+      var wetMix = spectral.mix(
+        [new spectral.Color(glazeState.baseHex), 0.5],
+        [new spectral.Color(glazeState.glazeHex), 0.5]
+      );
+      var wetRgb = wetMix.sRGB.map(function (v) { return Math.round(v); });
+      var wetHex = '#' + wetRgb.map(function (v) { return v.toString(16).padStart(2, '0'); }).join('');
 
-    var resultLab = GlazeEngine.rgbToLab(rgb);
-    var wetLab = GlazeEngine.rgbToLab(wetRgb);
-    var dE = GlazeEngine.deltaE2000(resultLab, wetLab);
+      var resultLab = GlazeEngine.rgbToLab(rgb);
+      var wetLab = GlazeEngine.rgbToLab(wetRgb);
+      var dE = GlazeEngine.deltaE2000(resultLab, wetLab);
 
-    var compDiv = document.getElementById('glaze-comparison');
-    if (compDiv) {
-      compDiv.innerHTML =
-        '<div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap">' +
-        '<div><div style="font-size:11px;color:#888">Glaze result</div>' +
-        '<div style="display:flex;align-items:center;gap:6px">' +
-        '<div style="width:24px;height:24px;border-radius:4px;border:1px solid #444;background:' + hex + '"></div>' +
-        '<span style="font-family:monospace">' + hex + '</span></div></div>' +
-        '<div><div style="font-size:11px;color:#888">Wet mix (50/50)</div>' +
-        '<div style="display:flex;align-items:center;gap:6px">' +
-        '<div style="width:24px;height:24px;border-radius:4px;border:1px solid #444;background:' + wetHex + '"></div>' +
-        '<span style="font-family:monospace">' + wetHex + '</span></div></div>' +
-        '<div><div style="font-size:11px;color:#888">Difference</div>' +
-        '<span style="color:' + dEColor(dE) + '">ΔE ' + dE.toFixed(1) + '</span></div>' +
-        '</div>';
+      var compDiv = document.getElementById('glaze-comparison');
+      if (compDiv) {
+        compDiv.innerHTML =
+          '<div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap">' +
+          '<div><div style="font-size:11px;color:#888">Glaze result</div>' +
+          '<div style="display:flex;align-items:center;gap:6px">' +
+          '<div style="width:24px;height:24px;border-radius:4px;border:1px solid #444;background-color:' + hex + '"></div>' +
+          '<span style="font-family:monospace">' + hex + '</span></div></div>' +
+          '<div><div style="font-size:11px;color:#888">Wet mix (50/50)</div>' +
+          '<div style="display:flex;align-items:center;gap:6px">' +
+          '<div style="width:24px;height:24px;border-radius:4px;border:1px solid #444;background-color:' + wetHex + '"></div>' +
+          '<span style="font-family:monospace">' + wetHex + '</span></div></div>' +
+          '<div><div style="font-size:11px;color:#888">Difference</div>' +
+          '<span style="color:' + dEColor(dE) + '">ΔE ' + dE.toFixed(1) + '</span></div>' +
+          '</div>';
+      }
+    } catch (err) {
+      // Silently fail on initialization race conditions
+      if (typeof console !== 'undefined') console.warn('Glaze calc error:', err.message);
     }
   }
 
@@ -335,7 +481,6 @@
     if (status) status.textContent = 'Searching...';
     if (searchBtn) searchBtn.disabled = true;
 
-    // Use setTimeout to allow UI to update before computation
     setTimeout(function () {
       try {
         var targetLab = GlazeEngine.hexToLab(targetHex);
@@ -380,19 +525,19 @@
       html += '<tr style="border-bottom:1px solid #222">';
       html += '<td style="padding:6px">';
       html += '<div style="display:flex;align-items:center;gap:6px">';
-      html += '<div style="width:18px;height:18px;border-radius:3px;border:1px solid #444;background:' + r.base.hex + '"></div>';
+      html += '<div style="width:18px;height:18px;border-radius:3px;border:1px solid #444;background-color:' + r.base.hex + '"></div>';
       html += '<span>' + r.base.name + '</span>';
       html += '</div></td>';
 
       html += '<td style="padding:6px">';
       html += '<div style="display:flex;align-items:center;gap:6px">';
-      html += '<div style="width:18px;height:18px;border-radius:3px;border:1px solid #444;background:' + r.glaze.hex + '"></div>';
+      html += '<div style="width:18px;height:18px;border-radius:3px;border:1px solid #444;background-color:' + r.glaze.hex + '"></div>';
       html += '<span>' + r.glaze.name + '</span>';
       html += '</div></td>';
 
       html += '<td style="padding:6px">';
       html += '<div style="display:flex;align-items:center;gap:6px">';
-      html += '<div style="width:18px;height:18px;border-radius:3px;border:1px solid #444;background:' + r.resultHex + '"></div>';
+      html += '<div style="width:18px;height:18px;border-radius:3px;border:1px solid #444;background-color:' + r.resultHex + '"></div>';
       html += '<span style="font-family:monospace">' + r.resultHex + '</span>';
       html += '</div></td>';
 
@@ -403,10 +548,9 @@
 
     html += '</tbody></table>';
 
-    // Target color reference
     html += '<div style="margin-top:12px;font-size:12px;color:#888">Target: ' +
       '<div style="display:inline-flex;align-items:center;gap:4px">' +
-      '<div style="width:14px;height:14px;border-radius:3px;border:1px solid #444;background:' + targetHex + '"></div>' +
+      '<div style="width:14px;height:14px;border-radius:3px;border:1px solid #444;background-color:' + targetHex + '"></div>' +
       '<span style="font-family:monospace">' + targetHex + '</span></div></div>';
 
     div.innerHTML = html;
@@ -417,18 +561,17 @@
     if (document.readyState === 'loading') {
       document.addEventListener('DOMContentLoaded', function () {
         buildGlazeTab();
-        populateSelects();
       });
     } else {
       buildGlazeTab();
-      // Populate after a tick to ensure ALL_PAINTS is loaded
-      setTimeout(populateSelects, 100);
     }
   }
 
-  // Expose for manual refresh if collection changes
   window.GlazeUI = {
-    refresh: populateSelects,
+    refresh: function () {
+      if (basePicker) basePicker.refresh();
+      if (glazePicker) glazePicker.refresh();
+    },
     search: runSearch
   };
 
