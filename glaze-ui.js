@@ -5,7 +5,7 @@
  * 1. Custom glaze calculator (base + glaze + thickness → result)
  * 2. Glaze towards color (target → ranked recipes)
  *
- * Reads ALL_PAINTS and getUserCollection() from the global scope.
+ * Reads ALL_PAINTS and COLLECTION_NAMES from the global scope.
  * Does NOT modify any existing app code.
  *
  * Dependencies: GlazeEngine (from glaze-engine.js), loaded via <script> tag
@@ -28,10 +28,21 @@
 
   // --- Helpers ---
   function getPaints() {
-    if (typeof getUserCollection === 'function') {
-      return getUserCollection();
+    // Return all paints, with owned ones first
+    if (typeof ALL_PAINTS === 'undefined') return [];
+    var owned = [];
+    var unowned = [];
+    var collNames = (typeof COLLECTION_NAMES !== 'undefined') ? COLLECTION_NAMES : new Set();
+    for (var i = 0; i < ALL_PAINTS.length; i++) {
+      var p = ALL_PAINTS[i];
+      if (p.type === 'Metallic') continue;
+      if (collNames.has(p.name)) {
+        owned.push(p);
+      } else {
+        unowned.push(p);
+      }
     }
-    return (typeof ALL_PAINTS !== 'undefined') ? ALL_PAINTS : [];
+    return owned.concat(unowned);
   }
 
   function dELabel(dE) {
@@ -87,16 +98,28 @@
     function buildOptions() {
       var paints = getPaints();
       allOptions = [];
+      var collNames = (typeof COLLECTION_NAMES !== 'undefined') ? COLLECTION_NAMES : new Set();
 
       if (includePrimers) {
-        allOptions.push({ name: 'White Primer', hex: '#FFFFFF', brand: 'Primer' });
-        allOptions.push({ name: 'Grey Primer', hex: '#808080', brand: 'Primer' });
-        allOptions.push({ name: 'Black Primer', hex: '#000000', brand: 'Primer' });
+        allOptions.push({ name: 'White Primer', hex: '#FFFFFF', brand: 'Primer', owned: true, group: 'Primers' });
+        allOptions.push({ name: 'Grey Primer', hex: '#808080', brand: 'Primer', owned: true, group: 'Primers' });
+        allOptions.push({ name: 'Black Primer', hex: '#000000', brand: 'Primer', owned: true, group: 'Primers' });
       }
 
+      // Owned paints first
       paints.forEach(function (p) {
         if (p.type === 'Metallic') return;
-        allOptions.push({ name: p.name, hex: p.hex, brand: p.brand || '' });
+        if (collNames.has(p.name)) {
+          allOptions.push({ name: p.name, hex: p.hex, brand: p.brand || '', owned: true, group: 'Owned' });
+        }
+      });
+
+      // Then unowned
+      paints.forEach(function (p) {
+        if (p.type === 'Metallic') return;
+        if (!collNames.has(p.name)) {
+          allOptions.push({ name: p.name, hex: p.hex, brand: p.brand || '', owned: false, group: 'Not owned' });
+        }
       });
     }
 
@@ -116,15 +139,26 @@
         return;
       }
 
-      var html = items.map(function (p, i) {
+      var html = '';
+      var lastGroup = null;
+      for (var i = 0; i < items.length; i++) {
+        var p = items[i];
+        if (p.group !== lastGroup) {
+          var count = 0;
+          for (var j = 0; j < items.length; j++) { if (items[j].group === p.group) count++; }
+          html += '<div style="padding:4px 10px;font-size:11px;color:#666;text-transform:uppercase;letter-spacing:0.5px;border-top:1px solid #333;background:rgba(255,255,255,0.02)">' + p.group + ' (' + count + ')</div>';
+          lastGroup = p.group;
+        }
         var cls = i === highlightIdx ? ' style="background:rgba(59,130,246,0.3);padding:6px 10px;cursor:pointer;display:flex;align-items:center;gap:8px;font-size:13px"' :
                                         ' style="padding:6px 10px;cursor:pointer;display:flex;align-items:center;gap:8px;font-size:13px"';
-        return '<div' + cls + ' data-hex="' + p.hex + '" data-name="' + p.name + '" data-idx="' + i + '">' +
-               '<div style="width:16px;height:16px;border-radius:3px;border:1px solid #555;background:' + p.hex + ';flex-shrink:0"></div>' +
+        var ownedMark = p.owned ? '<span style="color:#22c55e;font-size:10px">✓</span>' : '<span style="color:#555;font-size:10px">○</span>';
+        html += '<div' + cls + ' data-hex="' + p.hex + '" data-name="' + p.name + '" data-idx="' + i + '">' +
+               '<div style="width:16px;height:16px;border-radius:3px;border:1px solid #555;background-color:' + p.hex + ';flex-shrink:0"></div>' +
                '<span>' + p.name + '</span>' +
+               ownedMark +
                '<span style="color:#666;font-family:monospace;font-size:11px;margin-left:auto">' + p.hex + '</span>' +
                '</div>';
-      }).join('');
+      }
 
       dropdown.innerHTML = html;
       dropdown.style.display = 'block';
@@ -132,7 +166,7 @@
       // Wire click events
       dropdown.querySelectorAll('[data-hex]').forEach(function (el) {
         el.addEventListener('mousedown', function (e) {
-          e.preventDefault(); // Prevent input blur before click registers
+          e.preventDefault();
           selectOption(el.getAttribute('data-hex'), el.getAttribute('data-name'));
         });
       });
