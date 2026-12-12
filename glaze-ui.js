@@ -106,20 +106,39 @@
         allOptions.push({ name: 'Black Primer', hex: '#000000', brand: 'Primer', owned: true, group: 'Primers' });
       }
 
-      // Owned paints first
+      // Helper: sort paints by hue (red → yellow → green → cyan → blue → magenta → red)
+      function sortByHue(arr) {
+        return arr.map(function (p) {
+          var rgb = GlazeEngine.hexToRgb(p.hex);
+          var hsv = GlazeEngine.rgbToHsv(rgb);
+          return { paint: p, hue: hsv[0], sat: hsv[1], val: hsv[2] };
+        }).sort(function (a, b) {
+          // Sort by hue, then by saturation (desc), then by value (desc)
+          if (Math.abs(a.hue - b.hue) > 10) return a.hue - b.hue;
+          if (Math.abs(a.sat - b.sat) > 0.1) return b.sat - a.sat;
+          return b.val - a.val;
+        }).map(function (x) { return x.paint; });
+      }
+
+      // Owned paints first, sorted by hue
+      var owned = [];
+      var unowned = [];
       paints.forEach(function (p) {
         if (p.type === 'Metallic') return;
         if (collNames.has(p.name)) {
-          allOptions.push({ name: p.name, hex: p.hex, brand: p.brand || '', owned: true, group: 'Owned' });
+          owned.push(p);
+        } else {
+          unowned.push(p);
         }
       });
 
-      // Then unowned
-      paints.forEach(function (p) {
-        if (p.type === 'Metallic') return;
-        if (!collNames.has(p.name)) {
-          allOptions.push({ name: p.name, hex: p.hex, brand: p.brand || '', owned: false, group: 'Not owned' });
-        }
+      sortByHue(owned).forEach(function (p) {
+        allOptions.push({ name: p.name, hex: p.hex, brand: p.brand || '', owned: true, group: 'Owned' });
+      });
+
+      // Then unowned, sorted by hue
+      sortByHue(unowned).forEach(function (p) {
+        allOptions.push({ name: p.name, hex: p.hex, brand: p.brand || '', owned: false, group: 'Not owned' });
       });
     }
 
@@ -184,13 +203,11 @@
 
     input.addEventListener('focus', function () {
       isFocused = true;
+      // Select all text so user can immediately type to replace
+      input.select();
       buildOptions();
-      // If input is empty or shows a selection, show top options
-      if (!input.value || input.value === selectedName + ' (' + selectedHex + ')') {
-        renderDropdown(filterOptions(''));
-      } else {
-        renderDropdown(filterOptions(input.value));
-      }
+      // Show top options (empty query shows all, sorted by hue)
+      renderDropdown(filterOptions(''));
     });
 
     input.addEventListener('blur', function () {
@@ -226,7 +243,12 @@
         return;
       }
       highlightIdx = -1;
-      renderDropdown(filterOptions(val));
+      // When user clears the field, show all options
+      if (!val) {
+        renderDropdown(filterOptions(''));
+      } else {
+        renderDropdown(filterOptions(val));
+      }
     });
 
     input.addEventListener('keydown', function (e) {
