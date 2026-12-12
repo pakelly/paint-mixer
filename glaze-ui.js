@@ -309,14 +309,17 @@
 
       '</div>', // end flex row
 
-      // Thickness slider
-      '<div style="margin-bottom:16px">',
+      // Invert + thickness
+      '<div style="display:flex;gap:12px;align-items:center;margin-bottom:16px;flex-wrap:wrap">',
+      '<button id="glaze-invert-btn" style="padding:6px 12px;cursor:pointer;background:#444;color:#eee;border:1px solid #666;border-radius:4px;font-size:13px">⇄ Invert base & glaze</button>',
+      '<div style="flex:1;min-width:200px">',
       '<label style="font-size:12px;display:block;margin-bottom:4px">Glaze thickness</label>',
       '<input type="range" id="glaze-thickness-slider" min="0" max="1" step="0.01" value="0.45" style="width:100%">',
       '<div style="display:flex;justify-content:space-between;font-size:11px;color:#888">',
       '<span>Barely visible</span>',
       '<span id="glaze-thickness-label">Standard glaze (0.043)</span>',
       '<span>Near masstone</span>',
+      '</div>',
       '</div>',
       '</div>',
 
@@ -363,6 +366,7 @@
     });
 
     var slider = document.getElementById('glaze-thickness-slider');
+    var invertBtn = document.getElementById('glaze-invert-btn');
     if (slider) {
       slider.addEventListener('input', function () {
         glazeState.sliderValue = parseFloat(slider.value);
@@ -373,6 +377,22 @@
                    glazeState.sliderValue < 0.55 ? 'Standard glaze' :
                    glazeState.sliderValue < 0.75 ? 'Thick glaze' : 'Heavy';
         label.textContent = desc + ' (' + glazeState.thickness.toFixed(4) + ')';
+        updateCalculation();
+      });
+    }
+
+    if (invertBtn) {
+      invertBtn.addEventListener('click', function () {
+        // Swap base and glaze
+        var tmpHex = glazeState.baseHex;
+        var tmpName = glazeState.baseName;
+        glazeState.baseHex = glazeState.glazeHex;
+        glazeState.baseName = glazeState.glazeName;
+        glazeState.glazeHex = tmpHex;
+        glazeState.glazeName = tmpName;
+        // Update pickers
+        if (basePicker) basePicker.setSelection(glazeState.baseHex, glazeState.baseName);
+        if (glazePicker) glazePicker.setSelection(glazeState.glazeHex, glazeState.glazeName);
         updateCalculation();
       });
     }
