@@ -560,9 +560,11 @@
       return;
     }
 
-    var paints = getPaints();
+    // Search only owned paints + primers (not the full catalog)
+    var collNames = (typeof COLLECTION_NAMES !== 'undefined') ? COLLECTION_NAMES : new Set();
+    var paints = getPaints().filter(function (p) { return collNames.has(p.name); });
     if (paints.length === 0) {
-      if (status) status.textContent = 'No paints in collection';
+      if (status) status.textContent = 'No owned paints — add some in the My Paints tab';
       return;
     }
 
