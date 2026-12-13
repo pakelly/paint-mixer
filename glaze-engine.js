@@ -37,11 +37,17 @@
    * @param {number} thickness - Film thickness (dimensionless K-M units)
    * @returns {number[]} - Resulting 38-band reflectance
    */
+  // Cap K/S at 100 — spectral.js gives #000000 infinite K/S (R=0 → (1-R)²/2R = ∞)
+  // Real Matt Black paint has ~2-5% reflectance. Darkest real paints (Dark Crimson #3E1714) have KS~60.
+  // Cap of 100 keeps black as strongest absorber but allows visible glazing gradient.
+  var KS_CAP = 100;
+
   function kmLayer(R_sub, KS_film, thickness) {
     if (thickness <= 0) return R_sub.slice();
 
     return R_sub.map(function (Rg, i) {
-      var a = 1 + Math.max(1e-9, KS_film[i]);
+      var ks = Math.min(KS_CAP, Math.max(1e-9, KS_film[i]));
+      var a = 1 + ks;
       var b = Math.sqrt(a * a - 1);
       var coth = 1 / Math.tanh(Math.min(50, b * thickness));
       var R = (1 - Rg * (a - b * coth)) / (a - Rg + b * coth);
