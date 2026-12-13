@@ -134,7 +134,7 @@
   }
 
   function colorToLab(color) {
-    var rgb = color.sRGB;
+    var rgb = color.sRGB.map(function (v) { return Math.max(0, Math.min(255, Math.round(v))); });
     return rgbToLab([rgb[0] / 255 * 255, rgb[1] / 255 * 255, rgb[2] / 255 * 255]);
   }
 
@@ -261,7 +261,7 @@
 
     function evaluate(basePaint, glazePaint) {
       var resultColor = glaze(basePaint.hex, glazePaint.hex, thickness);
-      var resultRgb = resultColor.sRGB.map(function (v) { return Math.round(v); });
+      var resultRgb = resultColor.sRGB.map(function (v) { return Math.max(0, Math.min(255, Math.round(v))); });
       var resultLab = rgbToLab(resultRgb);
       var dE = deltaE2000(resultLab, targetLab);
       results.push({

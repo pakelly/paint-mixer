@@ -470,7 +470,7 @@
 
     try {
       var result = GlazeEngine.glaze(glazeState.baseHex, glazeState.glazeHex, glazeState.thickness);
-      var rgb = result.sRGB.map(function (v) { return Math.round(v); });
+      var rgb = result.sRGB.map(function (v) { return Math.max(0, Math.min(255, Math.round(v))); });
       var hex = '#' + rgb.map(function (v) { return v.toString(16).padStart(2, '0'); }).join('');
 
       // Use textContent for text, backgroundColor for swatches
@@ -483,7 +483,7 @@
         [new spectral.Color(glazeState.baseHex), 0.5],
         [new spectral.Color(glazeState.glazeHex), 0.5]
       );
-      var wetRgb = wetMix.sRGB.map(function (v) { return Math.round(v); });
+      var wetRgb = wetMix.sRGB.map(function (v) { return Math.max(0, Math.min(255, Math.round(v))); });
       var wetHex = '#' + wetRgb.map(function (v) { return v.toString(16).padStart(2, '0'); }).join('');
 
       var resultLab = GlazeEngine.rgbToLab(rgb);
