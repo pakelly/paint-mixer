@@ -287,10 +287,10 @@
     allMixBases = allMixBases.concat(topMixes);
 
     // Sort by ΔE but keep ALL bases — a base far from target can still
-    // produce great results when glazed over. The search space is small enough.
+    // produce great results when glazed over. The search space is small enough
+    // (~80 bases × ~70 glazes × 5 thicknesses = ~28k evals, runs in ~1s).
+    // This guarantees combined is a true superset of the glaze search.
     allMixBases.sort(function (a, b) { return a.dE - b.dE; });
-    // Cap at a reasonable number to keep search fast
-    allMixBases = allMixBases.slice(0, 30);
 
     for (var mi = 0; mi < allMixBases.length; mi++) {
       var mixBase = allMixBases[mi];
