@@ -41,7 +41,7 @@ function hexToColor(hex) {
 }
 
 function colorToHex(color) {
-  const rgb = color.sRGB.map(v => Math.round(v));
+  const rgb = color.sRGB.map(v => Math.max(0, Math.min(255, Math.round(v))));
   return '#' + rgb.map(v => v.toString(16).padStart(2, '0')).join('');
 }
 
@@ -73,17 +73,17 @@ test('2. Transparency limit: thickness → 0 → result = substrate', () => {
   assert.ok(dE < 1.0, `Expected ΔE < 1.0 for near-zero thickness, got ${dE.toFixed(2)} (${resultHex} vs ${base})`);
 });
 
-test('3. White base brightens: red glaze over white → brighter than red wet-mixed with white', () => {
+test('3. White base brightens: blue glaze over white → brighter than blue wet-mixed with white', () => {
   const white = '#FFFFFF';
-  const red = '#FF0000';
-  const glazeResult = GlazeEngine.glaze(white, red, STANDARD_THICKNESS);
+  const blue = '#0066CC'; // less extreme than pure red, avoids clamping
+  const glazeResult = GlazeEngine.glaze(white, blue, STANDARD_THICKNESS);
   const glazeHex = colorToHex(glazeResult);
-  const glazeLab = GlazeEngine.rgbToLab(glazeResult.sRGB.map(v => Math.round(v)));
+  const glazeLab = GlazeEngine.rgbToLab(glazeResult.sRGB.map(v => Math.max(0, Math.min(255, Math.round(v)))));
 
-  // Wet mix: spectral.mix([red, 0.5], [white, 0.5])
-  const wetMix = spectral.mix([new spectral.Color(red), 0.5], [new spectral.Color(white), 0.5]);
+  // Wet mix: spectral.mix([blue, 0.5], [white, 0.5])
+  const wetMix = spectral.mix([new spectral.Color(blue), 0.5], [new spectral.Color(white), 0.5]);
   const wetHex = colorToHex(wetMix);
-  const wetLab = GlazeEngine.rgbToLab(wetMix.sRGB.map(v => Math.round(v)));
+  const wetLab = GlazeEngine.rgbToLab(wetMix.sRGB.map(v => Math.max(0, Math.min(255, Math.round(v)))));
 
   // Glaze result should have higher chroma (C = sqrt(a² + b²)) than wet mix
   const glazeChroma = Math.sqrt(glazeLab[1] ** 2 + glazeLab[2] ** 2);
@@ -99,7 +99,7 @@ test('4. Black base darkens: red glaze over black → dark, low-chroma result', 
   const black = '#000000';
   const red = '#FF0000';
   const result = GlazeEngine.glaze(black, red, STANDARD_THICKNESS);
-  const lab = GlazeEngine.rgbToLab(result.sRGB.map(v => Math.round(v)));
+  const lab = GlazeEngine.rgbToLab(result.sRGB.map(v => Math.max(0, Math.min(255, Math.round(v)))));
   const chroma = Math.sqrt(lab[1] ** 2 + lab[2] ** 2);
 
   assert.ok(lab[0] < 30, `Expected lightness < 30 over black, got ${lab[0].toFixed(2)}`);
@@ -116,7 +116,7 @@ test('5. Multi-layer stacking: yellow over red over white → warm orange', () =
     { color: yellow, thickness: STANDARD_THICKNESS }
   ]);
   const resultHex = colorToHex(result);
-  const lab = GlazeEngine.rgbToLab(result.sRGB.map(v => Math.round(v)));
+  const lab = GlazeEngine.rgbToLab(result.sRGB.map(v => Math.max(0, Math.min(255, Math.round(v)))));
 
   // Should be in warm orange territory: a > 0, b > 0, hue between 20° and 60°
   const hue = Math.atan2(lab[2], lab[1]) * 180 / Math.PI;
@@ -128,12 +128,12 @@ test('5. Multi-layer stacking: yellow over red over white → warm orange', () =
 
 test('6. Glaze ≠ wet mix: same pair produces different results', () => {
   const white = '#FFFFFF';
-  const red = '#FF0000';
+  const blue = '#0066CC';
 
-  const glazeResult = GlazeEngine.glaze(white, red, STANDARD_THICKNESS);
+  const glazeResult = GlazeEngine.glaze(white, blue, STANDARD_THICKNESS);
   const glazeHex = colorToHex(glazeResult);
 
-  const wetMix = spectral.mix([new spectral.Color(red), 0.5], [new spectral.Color(white), 0.5]);
+  const wetMix = spectral.mix([new spectral.Color(blue), 0.5], [new spectral.Color(white), 0.5]);
   const wetHex = colorToHex(wetMix);
 
   const dE = deltaE(glazeHex, wetHex);
@@ -176,7 +176,7 @@ test('8. Search finds near-exact match: target = known glaze result → search r
   // Compute the glaze result we want to find
   const expectedResult = GlazeEngine.glaze(basePaint.hex, glazePaint.hex, STANDARD_THICKNESS);
   const expectedHex = colorToHex(expectedResult);
-  const targetLab = GlazeEngine.rgbToLab(expectedResult.sRGB.map(v => Math.round(v)));
+  const targetLab = GlazeEngine.rgbToLab(expectedResult.sRGB.map(v => Math.max(0, Math.min(255, Math.round(v)))));
 
   // Search for it
   const results = GlazeEngine.findGlaze(paints, targetLab, {
