@@ -226,8 +226,11 @@
       // Initial render — show all
       renderGrid(filterOptions(''));
 
-      // Focus search immediately
-      setTimeout(function () { searchInput.focus(); }, 50);
+      // Don't auto-focus on mobile — let user tap search when ready
+      // On desktop, focus is convenient but not required
+      if (!('ontouchstart' in window)) {
+        setTimeout(function () { searchInput.focus(); }, 50);
+      }
 
       // Search filtering
       searchInput.addEventListener('input', function () {
