@@ -65,35 +65,36 @@
     if (el) el.style.backgroundColor = hex;
   }
 
-  // --- Searchable Paint Picker ---
-  // Creates a text input with dropdown autocomplete for paint selection.
-  // Supports filtering by name or hex. Includes color swatch preview.
+  // --- Modal Paint Picker ---
+  // Click a button to open a full-screen modal with searchable grid of all paints.
+  // Supports filtering by name or hex, hue-sorted, owned first.
+  // Supports custom hex entry.
 
   function createPaintPicker(containerId, label, includePrimers, onSelect) {
     var container = document.getElementById(containerId);
     if (!container) return;
 
+    // Unique IDs for this picker instance
+    var uid = containerId;
+    var modalId = uid + '-modal';
+    var searchId = uid + '-search';
+    var gridId = uid + '-grid';
+
     container.innerHTML = [
       '<label style="font-size:12px;display:block;margin-bottom:4px">' + label + '</label>',
-      '<div style="position:relative" id="' + containerId + '-wrapper">',
-      '  <div style="display:flex;align-items:center;gap:6px">',
-      '    <div id="' + containerId + '-swatch" style="width:28px;height:28px;border-radius:4px;border:1px solid #444;flex-shrink:0;background:#FFFFFF"></div>',
-      '    <input type="text" id="' + containerId + '-input" placeholder="Type paint name or hex..." ',
-      '      style="flex:1;padding:6px 8px;font-size:13px;background:var(--bg-input,#222);color:var(--text,#eee);border:1px solid #444;border-radius:4px" ',
-      '      autocomplete="off">',
-      '  </div>',
-      '  <div id="' + containerId + '-dropdown" style="display:none;position:absolute;top:100%;left:0;right:0;max-height:240px;overflow-y:auto;background:var(--bg-panel,#1a1a2e);border:1px solid #444;border-radius:0 0 4px 4px;z-index:1000;box-shadow:0 4px 8px rgba(0,0,0,0.4)"></div>',
-      '</div>'
+      '<button id="' + uid + '-btn" type="button" style="display:flex;align-items:center;gap:8px;width:100%;padding:8px;background:var(--bg-input,#222);color:var(--text,#eee);border:1px solid #444;border-radius:4px;cursor:pointer;text-align:left">',
+      '  <div id="' + uid + '-swatch" style="width:24px;height:24px;border-radius:4px;border:1px solid #555;flex-shrink:0;background-color:#FFFFFF"></div>',
+      '  <span id="' + uid + '-label" style="flex:1;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">Click to select...</span>',
+      '  <span style="color:#888;font-size:12px">▾</span>',
+      '</button>'
     ].join('');
 
-    var input = document.getElementById(containerId + '-input');
-    var dropdown = document.getElementById(containerId + '-dropdown');
-    var swatch = document.getElementById(containerId + '-swatch');
+    var btn = document.getElementById(uid + '-btn');
+    var swatch = document.getElementById(uid + '-swatch');
+    var labelEl = document.getElementById(uid + '-label');
     var allOptions = [];
     var selectedHex = null;
     var selectedName = null;
-    var isFocused = false;
-    var highlightIdx = -1;
 
     function buildOptions() {
       var paints = getPaints();
@@ -106,37 +107,29 @@
         allOptions.push({ name: 'Black Primer', hex: '#000000', brand: 'Primer', owned: true, group: 'Primers' });
       }
 
-      // Helper: sort paints by hue (red → yellow → green → cyan → blue → magenta → red)
       function sortByHue(arr) {
         return arr.map(function (p) {
           var rgb = GlazeEngine.hexToRgb(p.hex);
           var hsv = GlazeEngine.rgbToHsv(rgb);
           return { paint: p, hue: hsv[0], sat: hsv[1], val: hsv[2] };
         }).sort(function (a, b) {
-          // Sort by hue, then by saturation (desc), then by value (desc)
           if (Math.abs(a.hue - b.hue) > 10) return a.hue - b.hue;
           if (Math.abs(a.sat - b.sat) > 0.1) return b.sat - a.sat;
           return b.val - a.val;
         }).map(function (x) { return x.paint; });
       }
 
-      // Owned paints first, sorted by hue
       var owned = [];
       var unowned = [];
       paints.forEach(function (p) {
         if (p.type === 'Metallic') return;
-        if (collNames.has(p.name)) {
-          owned.push(p);
-        } else {
-          unowned.push(p);
-        }
+        if (collNames.has(p.name)) owned.push(p);
+        else unowned.push(p);
       });
 
       sortByHue(owned).forEach(function (p) {
         allOptions.push({ name: p.name, hex: p.hex, brand: p.brand || '', owned: true, group: 'Owned' });
       });
-
-      // Then unowned, sorted by hue
       sortByHue(unowned).forEach(function (p) {
         allOptions.push({ name: p.name, hex: p.hex, brand: p.brand || '', owned: false, group: 'Not owned' });
       });
@@ -144,17 +137,19 @@
 
     function filterOptions(query) {
       query = query.toLowerCase().trim();
-      if (!query) return allOptions.slice(0, 50);
+      if (!query) return allOptions;
       return allOptions.filter(function (p) {
         return p.name.toLowerCase().indexOf(query) !== -1 ||
                p.hex.toLowerCase().indexOf(query) !== -1;
-      }).slice(0, 50);
+      });
     }
 
-    function renderDropdown(items) {
+    function renderGrid(items) {
+      var grid = document.getElementById(gridId);
+      if (!grid) return;
+
       if (items.length === 0) {
-        dropdown.innerHTML = '<div style="padding:8px;color:#888;font-size:13px">No matches found</div>';
-        dropdown.style.display = 'block';
+        grid.innerHTML = '<div style="padding:20px;color:#888;font-size:14px;text-align:center">No matches found</div>';
         return;
       }
 
@@ -165,28 +160,26 @@
         if (p.group !== lastGroup) {
           var count = 0;
           for (var j = 0; j < items.length; j++) { if (items[j].group === p.group) count++; }
-          html += '<div style="padding:4px 10px;font-size:11px;color:#666;text-transform:uppercase;letter-spacing:0.5px;border-top:1px solid #333;background:rgba(255,255,255,0.02)">' + p.group + ' (' + count + ')</div>';
+          html += '<div style="padding:6px 4px 4px;font-size:11px;color:#888;text-transform:uppercase;letter-spacing:0.5px;grid-column:1/-1">' + p.group + ' (' + count + ')</div>';
           lastGroup = p.group;
         }
-        var cls = i === highlightIdx ? ' style="background:rgba(59,130,246,0.3);padding:6px 10px;cursor:pointer;display:flex;align-items:center;gap:8px;font-size:13px"' :
-                                        ' style="padding:6px 10px;cursor:pointer;display:flex;align-items:center;gap:8px;font-size:13px"';
-        var ownedMark = p.owned ? '<span style="color:#22c55e;font-size:10px">✓</span>' : '<span style="color:#555;font-size:10px">○</span>';
-        html += '<div' + cls + ' data-hex="' + p.hex + '" data-name="' + p.name + '" data-idx="' + i + '">' +
-               '<div style="width:16px;height:16px;border-radius:3px;border:1px solid #555;background-color:' + p.hex + ';flex-shrink:0"></div>' +
-               '<span>' + p.name + '</span>' +
-               ownedMark +
-               '<span style="color:#666;font-family:monospace;font-size:11px;margin-left:auto">' + p.hex + '</span>' +
-               '</div>';
+        var ownedMark = p.owned ? '<span style="color:#22c55e;font-size:9px;position:absolute;top:2px;right:2px">✓</span>' : '';
+        html += '<div class="glaze-paint-cell" data-hex="' + p.hex + '" data-name="' + p.name + '" ' +
+                'style="position:relative;padding:8px 4px;cursor:pointer;border-radius:4px;display:flex;flex-direction:column;align-items:center;gap:4px;transition:background 0.15s" ' +
+                'onmouseover="this.style.background=\'rgba(59,130,246,0.2)\'" onmouseout="this.style.background=\'transparent\'">' +
+                '<div style="width:32px;height:32px;border-radius:4px;border:1px solid #555;background-color:' + p.hex + '"></div>' +
+                '<span style="font-size:10px;color:#ccc;text-align:center;line-height:1.2;max-width:70px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + p.name + '</span>' +
+                ownedMark +
+                '</div>';
       }
 
-      dropdown.innerHTML = html;
-      dropdown.style.display = 'block';
+      grid.innerHTML = html;
 
       // Wire click events
-      dropdown.querySelectorAll('[data-hex]').forEach(function (el) {
-        el.addEventListener('mousedown', function (e) {
-          e.preventDefault();
+      grid.querySelectorAll('[data-hex]').forEach(function (el) {
+        el.addEventListener('click', function () {
           selectOption(el.getAttribute('data-hex'), el.getAttribute('data-name'));
+          closeModal();
         });
       });
     }
@@ -194,88 +187,102 @@
     function selectOption(hex, name) {
       selectedHex = hex;
       selectedName = name;
-      input.value = name + ' (' + hex + ')';
+      labelEl.textContent = name + ' (' + hex + ')';
       swatch.style.backgroundColor = hex;
-      dropdown.style.display = 'none';
-      highlightIdx = -1;
       if (onSelect) onSelect(hex, name);
     }
 
-    input.addEventListener('focus', function () {
-      isFocused = true;
-      // Select all text so user can immediately type to replace
-      input.select();
-      buildOptions();
-      // Show top options (empty query shows all, sorted by hue)
-      renderDropdown(filterOptions(''));
-    });
+    function openModal() {
+      // Remove existing modal if any
+      closeModal();
 
-    input.addEventListener('blur', function () {
-      // Delay to allow mousedown on dropdown items
-      setTimeout(function () {
-        isFocused = false;
-        dropdown.style.display = 'none';
-        // If nothing selected, restore previous selection
-        if (selectedHex && input.value !== selectedName + ' (' + selectedHex + ')') {
-          // Check if the typed text matches a hex
-          var typed = input.value.trim();
-          if (/^#[0-9a-fA-F]{6}$/.test(typed)) {
-            // Allow custom hex entry
-            selectedHex = typed;
-            selectedName = 'Custom ' + typed;
-            swatch.style.backgroundColor = typed;
-            if (onSelect) onSelect(typed, selectedName);
+      buildOptions();
+
+      var modal = document.createElement('div');
+      modal.id = modalId;
+      modal.style.cssText = 'position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.7);z-index:10000;display:flex;align-items:center;justify-content:center;padding:20px;box-sizing:border-box';
+
+      modal.innerHTML = [
+        '<div style="background:var(--bg-panel,#1a1a2e);border:1px solid #444;border-radius:8px;width:100%;max-width:700px;max-height:85vh;display:flex;flex-direction:column;overflow:hidden">',
+        '  <div style="padding:12px 16px;border-bottom:1px solid #333;display:flex;align-items:center;gap:8px">',
+        '    <input type="text" id="' + searchId + '" placeholder="Search by name or hex..." ',
+        '      style="flex:1;padding:8px 12px;font-size:14px;background:var(--bg-input,#222);color:var(--text,#eee);border:1px solid #444;border-radius:4px" ',
+        '      autocomplete="off">',
+        '    <button id="' + uid + '-close" style="padding:8px 12px;cursor:pointer;background:#444;color:#eee;border:none;border-radius:4px">✕</button>',
+        '  </div>',
+        '  <div id="' + gridId + '" style="flex:1;overflow-y:auto;padding:8px;display:grid;grid-template-columns:repeat(auto-fill,minmax(80px,1fr));gap:4px;align-content:start"></div>',
+        '  <div style="padding:8px 16px;border-top:1px solid #333;font-size:11px;color:#666">',
+        '    Type a hex like <span style="font-family:monospace">#FF0000</span> for custom color · Click any swatch to select · Esc to close',
+        '  </div>',
+        '</div>'
+      ].join('');
+
+      document.body.appendChild(modal);
+
+      var searchInput = document.getElementById(searchId);
+      var closeBtn = document.getElementById(uid + '-close');
+      var grid = document.getElementById(gridId);
+
+      // Initial render — show all
+      renderGrid(filterOptions(''));
+
+      // Focus search immediately
+      setTimeout(function () { searchInput.focus(); }, 50);
+
+      // Search filtering
+      searchInput.addEventListener('input', function () {
+        var val = searchInput.value.trim();
+        if (/^#[0-9a-fA-F]{6}$/.test(val)) {
+          // Custom hex — show it as the only result
+          renderGrid([{ name: 'Custom ' + val, hex: val, brand: '', owned: false, group: 'Custom' }]);
+        } else {
+          renderGrid(filterOptions(val));
+        }
+      });
+
+      searchInput.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape') {
+          closeModal();
+        } else if (e.key === 'Enter') {
+          // Select first result
+          var first = grid.querySelector('[data-hex]');
+          if (first) {
+            selectOption(first.getAttribute('data-hex'), first.getAttribute('data-name'));
+            closeModal();
           } else {
-            // Restore previous
-            input.value = selectedName + ' (' + selectedHex + ')';
-            swatch.style.backgroundColor = selectedHex;
+            // Try custom hex
+            var val = searchInput.value.trim();
+            if (/^#[0-9a-fA-F]{6}$/.test(val)) {
+              selectOption(val, 'Custom ' + val);
+              closeModal();
+            }
           }
         }
-      }, 150);
-    });
+      });
 
-    input.addEventListener('input', function () {
-      if (!isFocused) return;
-      var val = input.value.trim();
-      // Check if user typed a raw hex
-      if (/^#[0-9a-fA-F]{6}$/.test(val)) {
-        selectOption(val, 'Custom ' + val);
-        return;
-      }
-      highlightIdx = -1;
-      // When user clears the field, show all options
-      if (!val) {
-        renderDropdown(filterOptions(''));
-      } else {
-        renderDropdown(filterOptions(val));
-      }
-    });
+      closeBtn.addEventListener('click', closeModal);
 
-    input.addEventListener('keydown', function (e) {
-      if (dropdown.style.display === 'none') return;
-      var items = filterOptions(input.value);
+      // Click outside modal to close
+      modal.addEventListener('click', function (e) {
+        if (e.target === modal) closeModal();
+      });
 
-      if (e.key === 'ArrowDown') {
-        e.preventDefault();
-        highlightIdx = Math.min(highlightIdx + 1, items.length - 1);
-        renderDropdown(items);
-      } else if (e.key === 'ArrowUp') {
-        e.preventDefault();
-        highlightIdx = Math.max(highlightIdx - 1, 0);
-        renderDropdown(items);
-      } else if (e.key === 'Enter') {
-        e.preventDefault();
-        if (highlightIdx >= 0 && highlightIdx < items.length) {
-          var p = items[highlightIdx];
-          selectOption(p.hex, p.name);
-        } else if (items.length > 0) {
-          selectOption(items[0].hex, items[0].name);
+      // Esc to close (global listener while modal is open)
+      function escHandler(e) {
+        if (e.key === 'Escape') {
+          closeModal();
+          document.removeEventListener('keydown', escHandler);
         }
-      } else if (e.key === 'Escape') {
-        dropdown.style.display = 'none';
-        if (selectedHex) input.value = selectedName + ' (' + selectedHex + ')';
       }
-    });
+      document.addEventListener('keydown', escHandler);
+    }
+
+    function closeModal() {
+      var modal = document.getElementById(modalId);
+      if (modal) modal.remove();
+    }
+
+    btn.addEventListener('click', openModal);
 
     // Initialize with default selection
     buildOptions();
